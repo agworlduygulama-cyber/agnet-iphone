@@ -1,0 +1,91 @@
+# iPhone uygulaması (XcodeGen ile Xcode projesi üretilir: `xcodegen generate`). Android uygulamasının karşılığı:
+# programı (BASLANGIC_URL) tam ekran açan kabuk + telefonla bütünleşme (anlık bildirim APNs, mesai sırasında konum, kamera,
+# arama, indirme). İki uygulama: Personel (personel + yönetici) ve Müşteri (portal). Firma bilgisi aşağıdaki ayarlarda.
+name: Holding
+options:
+  bundleIdPrefix: app.teknopers
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.6.8"
+    CURRENT_PROJECT_VERSION: "19"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: ""   # Apple geliştirici hesabı açılınca (D-U-N-S) takım kimliği buraya ya da CI ortamına
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # Firma ayarları (Android gradle.properties ile aynı)
+    BASLANGIC_URL: https://sistem.agworld.com.tr
+    # Asıl adres telefonun operatöründe bulunamazsa (DNS) geçilen yedek adres (aynı sunucu; Android yedekUrl ile aynı)
+    YEDEK_URL: https://agworld-sunucu.teknopers.app
+targets:
+  Personel:
+    type: application
+    platform: iOS
+    sources:
+      - path: Holding
+    info:
+      path: Holding/Info-Personel.plist
+      properties:
+        CFBundleDisplayName: $(UYGULAMA_ADI)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BaslangicURL: $(BASLANGIC_URL)$(BASLANGIC_YOL)
+        YedekURL: $(YEDEK_URL)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: { UIColorName: "" }
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        # Arka plan konum modu YOK (App Store 2.5.4): konum yalnız uygulama açıkken ("kullanırken" izni) alınır.
+        UIBackgroundModes: [remote-notification]
+        NSCameraUsageDescription: "İş fotoğrafı, devriye noktası fotoğrafı, mesai fotoğrafı, QR okutmak ve toplantıda avatarınızı hareket ettirmek için kamera kullanılır."
+        NSMicrophoneUsageDescription: "Yönetimin başlattığı toplantıda konuşabilmeniz için mikrofon kullanılır; yalnız toplantı ekranı açıkken ve söz verildiğinde."
+        NSLocationWhenInUseUsageDescription: "Mesaiye başlarken ve devriye noktası okuturken iş yerinde olduğunuzu doğrulamak için; mesai sürerken uygulama açıkken konumunuz operasyon sorumlusuyla paylaşılır. Uygulama kapalıyken ve mesai dışında konum alınmaz."
+        NSPhotoLibraryAddUsageDescription: "İndirilen bordro ve belgeleri Fotoğraflar'a / Dosyalar'a kaydetmek için."
+        NSMotionUsageDescription: "Devriyede iki kontrol noktası arasında atılan adım sayısı, noktaların yürüyerek dolaşıldığını doğrulamak için okutmayla birlikte gönderilir. Yalnız devriye ekranında kullanılır; adım geçmişi saklanmaz."
+    entitlements:
+      path: Holding/Holding.entitlements
+      properties:
+        aps-environment: production
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tr.com.agworld.sistem
+        UYGULAMA_ADI: AGNET
+        BASLANGIC_YOL: /
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIconPersonel
+  Musteri:
+    type: application
+    platform: iOS
+    sources:
+      - path: Holding
+    info:
+      path: Holding/Info-Musteri.plist
+      # Müşteri uygulaması konum almaz: arka plan konum kipi ve konum açıklamaları yok (App Store incelemesinde gereksiz izin olmasın)
+      properties:
+        CFBundleDisplayName: $(UYGULAMA_ADI)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        BaslangicURL: $(BASLANGIC_URL)$(BASLANGIC_YOL)
+        YedekURL: $(YEDEK_URL)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: { UIColorName: "" }
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        UIBackgroundModes: [remote-notification]
+        NSMicrophoneUsageDescription: "Başkanın davet ettiği toplantıda söz verildiğinde sesinizi paylaşmayı seçebilirsiniz."
+        NSCameraUsageDescription: "Belge ve fotoğraf eklemek ve davetli toplantıda avatarınızı hareket ettirmek için kamera kullanılır."
+        NSPhotoLibraryAddUsageDescription: "İndirilen belgeleri Fotoğraflar'a / Dosyalar'a kaydetmek için."
+    entitlements:
+      path: Holding/Holding.entitlements
+      properties:
+        aps-environment: production
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tr.com.agworld.sistem.musteri
+        UYGULAMA_ADI: AGNET Müşteri
+        BASLANGIC_YOL: /portal
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIconMusteri

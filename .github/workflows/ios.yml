@@ -1,0 +1,116 @@
+# iPhone uygulamaları: mobil/ios değişince derlenir. İmza bilgisi yoksa yalnız simülatör derlemesi yapılır (kodun derlendiğinin
+# kanıtı). İmza bilgisi varsa profili tanımlı her uygulama (Personel zorunlu, Müşteri isteğe bağlı) App Store için imzalanır;
+# App Store Connect API anahtarı da tanımlıysa paket doğrudan App Store Connect'e (TestFlight) yüklenir — Mac gerekmez.
+# .ipa ayrıca "Artifacts"ta durur. Adımlar: mobil/ios/KURULUM.md.
+name: iOS
+on:
+  push:
+    branches: [main]
+    paths: ['mobil/ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+    inputs:
+      makine:
+        description: "Mac makinesi (biri sırada kalırsa öbürüyle deneyin)"
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15, macos-15-intel, macos-14]
+jobs:
+  ios:
+    # GitHub'ın Mac havuzu bazen iş vermez ("not acquired by Runner"): elle çalıştırırken başka makine seçilir
+    runs-on: ${{ inputs.makine || 'macos-26' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash   # -eo pipefail: "xcodebuild | tail" hatası gizlenmesin
+        working-directory: mobil/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode 26 (App Store Nisan 2026'dan beri iOS 26 SDK ister)
+        run: |
+          # Beta / RC Xcode ile derlenen paket App Store'a kabul edilmez: yalnız kararlı sürümler
+          x=$(printf '%s\n' /Applications/Xcode_26*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1 || true)
+          if [ -d "$x" ]; then sudo xcode-select -s "$x"; else echo "::warning::Xcode 26 bulunamadı; varsayılan Xcode kullanılıyor"; fi
+          xcodebuild -version
+      - name: XcodeGen
+        run: brew install xcodegen && xcodegen generate
+      - name: Simülatör derlemesi (imzasız) — imza bilgisi yoksa
+        env:
+          IOS_SERTIFIKA_P12_B64: ${{ secrets.IOS_SERTIFIKA_P12_B64 }}
+        run: |
+          if [ -n "$IOS_SERTIFIKA_P12_B64" ]; then echo "İmza bilgisi var; simülatör derlemesi atlandı (imzalı derleme aynı kodu derler)."; exit 0; fi
+          for hedef in Personel Musteri; do
+            xcodebuild -project Holding.xcodeproj -scheme "$hedef" -sdk iphonesimulator -configuration Release \
+              CODE_SIGNING_ALLOWED=NO build | tail -20
+          done
+      - name: İmzalı paket (App Store) — gizli değişkenler tanımlıysa
+        env:
+          IOS_SERTIFIKA_P12_B64: ${{ secrets.IOS_SERTIFIKA_P12_B64 }}
+          IOS_SERTIFIKA_PAROLA: ${{ secrets.IOS_SERTIFIKA_PAROLA }}
+          IOS_PROFIL_PERSONEL_B64: ${{ secrets.IOS_PROFIL_PERSONEL_B64 }}
+          IOS_PROFIL_MUSTERI_B64: ${{ secrets.IOS_PROFIL_MUSTERI_B64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_API_ANAHTAR_P8_B64: ${{ secrets.ASC_API_ANAHTAR_P8_B64 }}
+          ASC_API_ANAHTAR_ID: ${{ secrets.ASC_API_ANAHTAR_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: |
+          if [ -z "$IOS_SERTIFIKA_P12_B64" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::warning::Apple imza bilgisi tanımlı değil; yalnız simülatör derlemesi yapıldı."; exit 0
+          fi
+          ANAHTARLIK="$RUNNER_TEMP/imza.keychain-db"; PAROLA="$(openssl rand -hex 16)"
+          security create-keychain -p "$PAROLA" "$ANAHTARLIK"
+          security set-keychain-settings -lut 3600 "$ANAHTARLIK"
+          security unlock-keychain -p "$PAROLA" "$ANAHTARLIK"
+          echo "$IOS_SERTIFIKA_P12_B64" | base64 -d > "$RUNNER_TEMP/sertifika.p12"
+          security import "$RUNNER_TEMP/sertifika.p12" -P "$IOS_SERTIFIKA_PAROLA" -A -t cert -f pkcs12 -k "$ANAHTARLIK"
+          security list-keychain -d user -s "$ANAHTARLIK"
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          set -o pipefail
+          for hedef in Personel Musteri; do
+            ad=$(echo "$hedef" | tr '[:lower:]' '[:upper:]')
+            degisken="IOS_PROFIL_${ad}_B64"
+            if [ -z "${!degisken}" ]; then
+              # Personel uygulaması zorunlu; Müşteri uygulaması yalnız profili tanımlıysa (firma tek uygulamayla da çalışır)
+              [ "$hedef" = Personel ] && { echo "::error::$degisken tanımlı değil"; exit 1; }
+              echo "::notice::$hedef: profil ($degisken) tanımlı değil; bu uygulama atlandı."; continue
+            fi
+            echo "${!degisken}" | base64 -d > "$RUNNER_TEMP/$ad.mobileprovision"
+            security cms -D -i "$RUNNER_TEMP/$ad.mobileprovision" > "$RUNNER_TEMP/$ad.plist"
+            uuid=$(plutil -extract UUID raw "$RUNNER_TEMP/$ad.plist")
+            profil=$(plutil -extract Name raw "$RUNNER_TEMP/$ad.plist")
+            # Profilin uygulama kimliği "TAKIM.paket" biçimindedir; paket adı profilden alınır (project.yml ile aynı olmalı)
+            paket=$(plutil -extract Entitlements.application-identifier raw "$RUNNER_TEMP/$ad.plist" | cut -d. -f2-)
+            cp "$RUNNER_TEMP/$ad.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/$uuid.mobileprovision
+            # Arşiv ve dışa aktarma ikisi de ELLE imza: profil adıyla (Apple hesabına giriş gerekmez)
+            xcodebuild -project Holding.xcodeproj -scheme "$hedef" -configuration Release -sdk iphoneos -archivePath "$RUNNER_TEMP/$hedef.xcarchive" \
+              DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+              PRODUCT_BUNDLE_IDENTIFIER="$paket" PROVISIONING_PROFILE_SPECIFIER="$profil" archive | tail -20
+            cat > "$RUNNER_TEMP/disari.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>teamID</key><string>$APPLE_TEAM_ID</string>
+          <key>signingStyle</key><string>manual</string><key>signingCertificate</key><string>Apple Distribution</string>
+          <key>provisioningProfiles</key><dict><key>$paket</key><string>$profil</string></dict></dict></plist>
+          PLIST
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/$hedef.xcarchive" -exportPath "$RUNNER_TEMP/ipa/$hedef" -exportOptionsPlist "$RUNNER_TEMP/disari.plist" | tail -20
+            # App Store Connect'e yükleme (API anahtarıyla; Apple hesabı parolası gerekmez). Aynı sürüm numarası ikinci kez yüklenemez:
+            # yeni yükleme için project.yml'de CURRENT_PROJECT_VERSION artırılır.
+            # PR derlemesi yalnız imzayı dener; yükleme main'e girince ya da elle çalıştırınca (Run workflow) yapılır.
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              echo "::notice::PR derlemesi: $hedef imzalandı, App Store Connect'e yüklenmedi (main'de yüklenir)."
+            elif [ -n "$ASC_API_ANAHTAR_P8_B64" ] && [ -n "$ASC_API_ANAHTAR_ID" ] && [ -n "$ASC_API_ISSUER_ID" ]; then
+              mkdir -p ~/.appstoreconnect/private_keys
+              echo "$ASC_API_ANAHTAR_P8_B64" | base64 -d > ~/.appstoreconnect/private_keys/AuthKey_${ASC_API_ANAHTAR_ID}.p8
+              ipa=$(ls "$RUNNER_TEMP/ipa/$hedef"/*.ipa | head -1)
+              xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$ASC_API_ANAHTAR_ID" --apiIssuer "$ASC_API_ISSUER_ID" --output-format normal
+              echo "::notice::$hedef App Store Connect'e yüklendi (TestFlight'ta işlenmesi 10–30 dk sürer)."
+            else
+              echo "::notice::App Store Connect API anahtarı tanımlı değil; $hedef yüklenmedi (.ipa Artifacts'ta)."
+            fi
+          done
+          rm -rf ~/.appstoreconnect/private_keys "$RUNNER_TEMP/sertifika.p12"
+          security delete-keychain "$ANAHTARLIK" || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: iphone-paketleri-ipa
+          path: ${{ runner.temp }}/ipa/**/*.ipa
+          if-no-files-found: ignore
