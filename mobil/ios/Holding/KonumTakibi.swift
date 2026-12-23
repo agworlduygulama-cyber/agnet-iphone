@@ -11,18 +11,22 @@ final class KonumTakibi: NSObject, CLLocationManagerDelegate {
     private var koken = ""
     private var son = Date.distantPast
     private(set) var acik = false
+    /// Sayfa konumu istedi ve henüz durdurmadı (izin sonradan verilirse başlatmak için; durdurulmuş konum izin değişince yeniden başlamaz)
+    private var istendi = false
 
     override init() {
         super.init()
         lm.delegate = self
         lm.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-        lm.distanceFilter = 25
+        // Mesafe eşiği yok: sabit duran görevliden de konum gelir (gönderim aşağıda 2 dakikada bir ile sınırlı)
+        lm.distanceFilter = kCLDistanceFilterNone
         lm.pausesLocationUpdatesAutomatically = false
         lm.activityType = .otherNavigation
     }
 
     func baslat(koken: String) {
         self.koken = koken
+        istendi = true
         if lm.authorizationStatus == .notDetermined { lm.requestWhenInUseAuthorization() }
         guard lm.authorizationStatus == .authorizedWhenInUse || lm.authorizationStatus == .authorizedAlways else { return }
         acik = true
@@ -31,11 +35,12 @@ final class KonumTakibi: NSObject, CLLocationManagerDelegate {
 
     func durdur() {
         acik = false
+        istendi = false
         lm.stopUpdatingLocation()
     }
 
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
-        if !koken.isEmpty, !acik, m.authorizationStatus == .authorizedWhenInUse || m.authorizationStatus == .authorizedAlways { baslat(koken: koken) }
+        if istendi, !acik, m.authorizationStatus == .authorizedWhenInUse || m.authorizationStatus == .authorizedAlways { baslat(koken: koken) }
     }
 
     func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) {
@@ -52,7 +57,11 @@ final class KonumTakibi: NSObject, CLLocationManagerDelegate {
     private func gonder(_ k: CLLocation, adim: String?) {
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cerezler in
             guard let u = URL(string: self.koken + "/api/m/konum"), let host = u.host else { return }
-            let cerez = cerezler.filter { host.hasSuffix($0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+            // Yalnız bu adresin çerezleri: alan adı birebir ya da üst alan adı ("ornek.com" çerezi "kotuornek.com"a uymaz)
+            let cerez = cerezler.filter { c in
+                let alan = c.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+                return !alan.isEmpty && (host.lowercased() == alan || (c.domain.hasPrefix(".") && host.lowercased().hasSuffix("." + alan)))
+            }.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
             guard !cerez.isEmpty else { return }
             var r = URLRequest(url: u)
             r.httpMethod = "POST"
@@ -60,6 +69,8 @@ final class KonumTakibi: NSObject, CLLocationManagerDelegate {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.setValue(self.koken, forHTTPHeaderField: "Origin")
             r.setValue(cerez, forHTTPHeaderField: "Cookie")
+            // Yazılımla üretilen (sahte) konum: sunucu izi yazmaz, yöneticiye bildirir (Android SahteKonum.kt ile aynı başlık)
+            if k.sourceInformation?.isSimulatedBySoftware == true { r.setValue("1", forHTTPHeaderField: "X-Sahte-Konum") }
             var govde: [String: Any] = ["lat": k.coordinate.latitude, "lng": k.coordinate.longitude, "acc": k.horizontalAccuracy]
             if let adim { govde["adim_sayaci"] = adim }
             r.httpBody = try? JSONSerialization.data(withJSONObject: govde)
