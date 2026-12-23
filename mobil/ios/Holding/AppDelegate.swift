@@ -10,10 +10,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Çağrı (telefonu çaldıran bildirim, sesi cagri.wav): yalnız "Aç". Metin uygulamada okunur, bildirimde genel başlık vardır.
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "CAGRI",
+            actions: [UNNotificationAction(identifier: "AC", title: "Aç", options: [.foreground])], intentIdentifiers: [], options: [])])
         window = UIWindow(frame: UIScreen.main.bounds)
         window?.rootViewController = ana
         window?.makeKeyAndVisible()
-        if let bildirim = launchOptions?[.remoteNotification] as? [AnyHashable: Any], let yol = bildirim["url"] as? String { ana.ac(yol: yol) }
+        // Bildirimden açılış yalnız aşağıdaki didReceive ile işlenir (burada da açılırsa sayfa iki kez yüklenirdi)
         return true
     }
 
@@ -36,11 +39,26 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     // Uygulama açıkken de bildirim gösterilir
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        cagriYaz(notification.request.content.userInfo, "caldi")
         completionHandler([.banner, .sound, .list])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
-        if let yol = response.notification.request.content.userInfo["url"] as? String { ana.ac(yol: yol) }
+        let bilgi = response.notification.request.content.userInfo
+        cagriYaz(bilgi, "ac")
+        if let yol = bilgi["url"] as? String { ana.ac(yol: yol) }
         completionHandler()
+    }
+
+    /// Çağrının cevabı sunucuya (src/lib/bildirim/cagri.ts → cagriCevap): açılan çağrı yeniden çalmaz, gönderen gördüğünü bilir.
+    private func cagriYaz(_ bilgi: [AnyHashable: Any], _ islem: String) {
+        guard let id = bilgi["cagri"] as? String, UUID(uuidString: id) != nil, let anahtar = bilgi["anahtar"] as? String,
+              let u = URL(string: ana.koken + "/api/cagri/" + id) else { return }
+        var r = URLRequest(url: u, timeoutInterval: 10)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue(ana.koken, forHTTPHeaderField: "Origin")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["a": anahtar, "islem": islem])
+        URLSession.shared.dataTask(with: r).resume()
     }
 }

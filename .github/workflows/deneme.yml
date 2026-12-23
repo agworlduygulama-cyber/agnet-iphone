@@ -1,0 +1,26 @@
+# İmzasız deneme derlemesi: yalnız kodun derlendiğini gösterir; App Store Connect'e hiçbir şey yüklemez, gizli değişken kullanmaz.
+name: Deneme
+on:
+  push:
+    branches: ['deneme-*']
+permissions:
+  contents: read
+jobs:
+  derle:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobil/ios
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          x=$(printf '%s\n' /Applications/Xcode_26*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1 || true)
+          if [ -d "$x" ]; then sudo xcode-select -s "$x"; fi
+          xcodebuild -version
+      - run: brew install xcodegen && xcodegen generate
+      - run: |
+          for h in Personel Musteri; do
+            xcodebuild -project Holding.xcodeproj -scheme "$h" -sdk iphonesimulator -configuration Release CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning: .*swift|BUILD|cagri.wav|kuyruk.js" | tail -40
+          done
