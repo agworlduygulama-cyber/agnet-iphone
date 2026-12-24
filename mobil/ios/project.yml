@@ -10,7 +10,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "1.6.10"
-    CURRENT_PROJECT_VERSION: "21"
+    CURRENT_PROJECT_VERSION: "22"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_TEAM: ""   # Apple geliştirici hesabı açılınca (D-U-N-S) takım kimliği buraya ya da CI ortamına
