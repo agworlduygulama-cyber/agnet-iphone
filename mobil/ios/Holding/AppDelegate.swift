@@ -17,6 +17,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         window?.rootViewController = ana
         window?.makeKeyAndVisible()
         // Bildirimden açılış yalnız aşağıdaki didReceive ile işlenir (burada da açılırsa sayfa iki kez yüklenirdi)
+        // Bildirim kimliği iOS güncellemesi, yedekten dönüş ya da yeniden kurulumla değişebilir: izin verilmişse her açılışta tazelenir
+        // (izin sorulmaz). Sayfa açılınca güncel kimliği gönderir; eskisi kalsaydı ilk çağrı telefona ulaşmazdı.
+        UNUserNotificationCenter.current().getNotificationSettings { a in
+            guard [.authorized, .provisional, .ephemeral].contains(a.authorizationStatus) else { return }
+            DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+        }
         return true
     }
 

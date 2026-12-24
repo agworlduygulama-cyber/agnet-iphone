@@ -5,12 +5,12 @@ name: Holding
 options:
   bundleIdPrefix: app.teknopers
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "15.4"
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.6.9"
-    CURRENT_PROJECT_VERSION: "20"
+    MARKETING_VERSION: "1.6.10"
+    CURRENT_PROJECT_VERSION: "21"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
     DEVELOPMENT_TEAM: ""   # Apple geliştirici hesabı açılınca (D-U-N-S) takım kimliği buraya ya da CI ortamına
